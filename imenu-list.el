@@ -1,4 +1,4 @@
-;;; imenu-list.el --- Show imenu entries in a separate buffer
+;;; imenu-list.el --- Show imenu entries in a separate buffer  -*- lexical-binding: t; -*-
 
 ;; Copyright (C) 2015-2021 Bar Magal & Contributors
 
@@ -436,7 +436,7 @@ Either a positive integer (number of rows/columns) or a percentage."
 
 (defcustom imenu-list-position 'right
   "Position of the imenu-list buffer.
-Either 'right, 'left, 'above or 'below.  This value is passed
+Either \\='right, \\='left, \\='above or \\='below.  This value is passed
 directly to `split-window'."
   :group 'imenu-list
   :type '(choice (const above)
@@ -541,7 +541,7 @@ imenu entries did not change since the last update."
                    (marker-buffer imenu-list--last-location)
                    (= location imenu-list--last-location))
         (setq imenu-list--last-location location)
-        (condition-case err
+        (condition-case nil
             (imenu-list-collect-entries)
           (imenu-unavailable (if imenu-list-persist-when-imenu-index-unavailable
                                  (throw 'index-failure nil)
@@ -648,22 +648,44 @@ If `imenu-list-minor-mode' is already disabled, just call `quit-window'."
   ;; "\\b\\B" is a regexp that can't match anything
   (setq-local comment-start "\\b\\B")
   (setq-local comment-end "\\b\\B")
-  (setq hs-special-modes-alist
-        (cl-delete 'imenu-list-major-mode hs-special-modes-alist :key #'car))
-  (push `(imenu-list-major-mode "\\s-*\\+ " "\\s-*\\+ " ,comment-start imenu-list-forward-sexp nil)
-        hs-special-modes-alist))
+  (if (boundp 'hs-block-start-regexp)
+      ;; Emacs 31.1+ deprecated `hs-special-modes-alist' in favour of
+      ;; buffer-local variables.  `imenu-list-install-hideshow' runs in
+      ;; the Ilist buffer (from `imenu-list-major-mode'), so setting them
+      ;; locally is equivalent to the old alist entry, field for field:
+      ;; START/END -> `hs-block-start-regexp'/`hs-block-end-regexp',
+      ;; COMMENT-START -> `hs-c-start-regexp',
+      ;; FORWARD-SEXP-FUNC -> `hs-forward-sexp-function'.
+      (progn
+        (setq-local hs-block-start-regexp "\\s-*\\+ ")
+        (setq-local hs-block-end-regexp "\\s-*\\+ ")
+        (setq-local hs-c-start-regexp comment-start)
+        (setq-local hs-forward-sexp-function #'imenu-list-forward-sexp))
+    ;; Emacs < 31.1: register an entry in `hs-special-modes-alist'.  The
+    ;; variable is not obsolete on those versions; access it through
+    ;; `symbol-value'/`set' so byte-compiling this branch on Emacs 31.1+
+    ;; does not emit an obsolete-variable warning, and so no
+    ;; `with-suppressed-warnings' (Emacs 27.1+) is needed for Emacs 24.3.
+    (let* ((var (intern "hs-special-modes-alist"))
+           (alist (cl-delete 'imenu-list-major-mode (symbol-value var)
+                             :key #'car)))
+      (set var
+           (cons `(imenu-list-major-mode "\\s-*\\+ " "\\s-*\\+ "
+                                         ,comment-start
+                                         imenu-list-forward-sexp nil)
+                 alist)))))
 
-(defun imenu-list-forward-sexp (&optional arg)
+(defun imenu-list-forward-sexp (&optional _arg)
   "Move to next entry of same depth.
 This function is intended to be used by `hs-minor-mode'.  Don't use it
 for anything else.
-ARG is ignored."
+The optional argument is ignored."
   (beginning-of-line)
   (while (= (char-after) 32)
     (forward-char))
   ;; (when (= (char-after) ?+)
   ;;   (forward-char 2))
-  (let ((spaces (- (point) (point-at-bol))))
+  (let ((spaces (- (point) (line-beginning-position))))
     (forward-line)
     ;; ignore-errors in case we're at the last line
     (ignore-errors (forward-char spaces))
@@ -679,7 +701,14 @@ ARG is ignored."
 
 (defvar imenu-list--timer nil)
 
-(defcustom imenu-list-idle-update-delay idle-update-delay
+(defcustom imenu-list-idle-update-delay
+  ;; `idle-update-delay' was renamed to `which-func-update-delay' and
+  ;; declared obsolete in Emacs 30.1.  Read whichever name is bound through
+  ;; `symbol-value' so the historical default (0.5) is preserved on every
+  ;; supported Emacs without triggering the obsolete-variable warning.
+  (symbol-value (if (boundp 'which-func-update-delay)
+                    'which-func-update-delay
+                  'idle-update-delay))
   "Idle time delay before automatically updating the imenu-list buffer."
   :group 'imenu-list
   :type 'number
