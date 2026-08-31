@@ -633,7 +633,7 @@ If `imenu-list-minor-mode' is already disabled, just call `quit-window'."
 
 (define-derived-mode imenu-list-major-mode special-mode "Ilist"
   "Major mode for showing the `imenu' entries of a buffer (an Ilist).
-\\{imenu-list-mode-map}"
+\\{imenu-list-major-mode-map}"
   (read-only-mode 1)
   (imenu-list-install-hideshow))
 (add-hook 'imenu-list-major-mode-hook #'hs-minor-mode)
